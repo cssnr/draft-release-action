@@ -109,16 +109,20 @@ async function processRelease(inputs) {
     if (inputs.calver) {
         new_name = `${getNextCalver(releases.data, inputs)}${suffix}`
     } else {
-        const inc = semver.inc(base.tag_name, inputs.semver, inputs.identifier)
+        let baseVersion = base.tag_name
+        if (inputs.prefix && baseVersion.startsWith(inputs.prefix)) {
+            baseVersion = baseVersion.slice(inputs.prefix.length)
+        }
+        if (suffix && baseVersion.endsWith(suffix)) {
+            baseVersion = baseVersion.slice(0, -suffix.length)
+        }
+        const inc = semver.inc(baseVersion, inputs.semver, inputs.identifier)
         if (!inc) {
             throw new Error(`Unable to parse ${inputs.semver} from ${base.tag_name}`)
         }
         new_name = suffix ? `${inc}${suffix}` : inc
     }
     console.log('new_name:', new_name)
-    if (!new_name) {
-        throw new Error(`Unable to parse ${inputs.semver} from ${base.tag_name}`)
-    }
     const tag_name = `${inputs.prefix}${new_name}`
     console.log('tag_name:', tag_name)
 
@@ -319,14 +323,15 @@ function getNextCalver(releases, inputs) {
             if (p.identifier === null) {
                 return true
             }
-            return p.identifier === inputs.identifier
+            return p.identifier === identifier
         })
     console.log('calver candidates:', candidates.length)
 
     const pad = (n) => String(n).padStart(2, '0')
+    const identifier = inputs.identifier || 'prerelease'
     if (!candidates.length) {
         if (inputs.prerelease) {
-            return `${current}.00-${inputs.identifier}.0`
+            return `${current}.00-${identifier}.0`
         }
         return `${current}.00`
     }
@@ -340,9 +345,9 @@ function getNextCalver(releases, inputs) {
     )
     if (inputs.prerelease) {
         if (hasStable) {
-            return `${current}.${pad(maxMicro + 1)}-${inputs.identifier}.0`
+            return `${current}.${pad(maxMicro + 1)}-${identifier}.0`
         }
-        return `${current}.${pad(maxMicro)}-${inputs.identifier}.${maxBeta + 1}`
+        return `${current}.${pad(maxMicro)}-${identifier}.${maxBeta + 1}`
     }
     if (hasStable) {
         return `${current}.${pad(maxMicro + 1)}`
