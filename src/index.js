@@ -90,32 +90,41 @@ async function processRelease(inputs) {
     console.log('latest.tag_name:', latest?.tag_name)
     console.log('previous.tag_name:', previous?.tag_name)
 
+    const suffix = normalizeSuffix(inputs.suffix)
+    console.log('suffix:', suffix)
+
     // Base for version increment is the latest published (non-draft) release.
     // Draft tags are not created until a release is published, so a draft makes
     // a poor base: it can belong to another release train (e.g. a beta draft when
     // drafting a stable release) and its tag is not a valid previous_tag.
-    // Stable runs must also exclude prereleases, otherwise a published
-    // prerelease ahead of the stable train (e.g. 1.1.5-beta.3 vs a last stable
-    // 1.0.1) would pollute the increment.
-    let base = inputs.prerelease
-        ? (releases.data.find((r) => !r.draft) ?? latest)
-        : (releases.data.find((r) => !r.draft && !r.prerelease) ?? latest)
+    // For stable runs, prefer a published prerelease that is ahead of the latest
+    // stable so a manually bumped beta (e.g. 0.1.0-beta.0) graduates to its
+    // stable release (0.1.0) instead of bumping the old stable (0.0.2 -> 0.0.3).
+    let base
+    if (inputs.prerelease) {
+        base = releases.data.find((r) => !r.draft) ?? latest
+    } else {
+        const latestStable = releases.data.find((r) => !r.draft && !r.prerelease)
+        const latestPre = releases.data.find((r) => !r.draft && r.prerelease)
+        if (latestPre && latestStable) {
+            const preVer = stripAffixes(latestPre.tag_name, inputs.prefix, suffix)
+            const stableVer = stripAffixes(latestStable.tag_name, inputs.prefix, suffix)
+            const preGt =
+                semver.valid(preVer) &&
+                semver.valid(stableVer) &&
+                semver.gt(preVer, stableVer)
+            base = preGt ? latestPre : latestStable
+        } else {
+            base = latestStable ?? latestPre ?? latest
+        }
+    }
     console.log('base.tag_name:', base?.tag_name)
-
-    const suffix = normalizeSuffix(inputs.suffix)
-    console.log('suffix:', suffix)
 
     let new_name
     if (inputs.calver) {
         new_name = `${getNextCalver(releases.data, inputs)}${suffix}`
     } else {
-        let baseVersion = base.tag_name
-        if (inputs.prefix && baseVersion.startsWith(inputs.prefix)) {
-            baseVersion = baseVersion.slice(inputs.prefix.length)
-        }
-        if (suffix && baseVersion.endsWith(suffix)) {
-            baseVersion = baseVersion.slice(0, -suffix.length)
-        }
+        const baseVersion = stripAffixes(base.tag_name, inputs.prefix, suffix)
         const inc = semver.inc(baseVersion, inputs.semver, inputs.identifier)
         if (!inc) {
             throw new Error(`Unable to parse ${inputs.semver} from ${base.tag_name}`)
@@ -248,6 +257,24 @@ function getInputs() {
         previous_tag_name: core.getInput('previous_tag_name'),
         notes_prefix: core.getInput('notes_prefix'),
     }
+}
+
+/**
+ * Strip configured prefix and suffix from a tag name to get the version core.
+ * @param {string} tag_name
+ * @param {string} prefix
+ * @param {string} suffix
+ * @return {string}
+ */
+function stripAffixes(tag_name, prefix, suffix) {
+    let v = tag_name
+    if (prefix && v.startsWith(prefix)) {
+        v = v.slice(prefix.length)
+    }
+    if (suffix && v.endsWith(suffix)) {
+        v = v.slice(0, -suffix.length)
+    }
+    return v
 }
 
 /**
