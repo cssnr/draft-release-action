@@ -38035,7 +38035,10 @@ async function processRelease(inputs) {
         if (latestPre && latestStable) {
             const preVer = stripAffixes(latestPre.tag_name, inputs.prefix, suffix);
             const stableVer = stripAffixes(latestStable.tag_name, inputs.prefix, suffix);
-            const preGt = semver.valid(preVer) && semver.valid(stableVer) && semver.gt(preVer, stableVer);
+            const preGt =
+                semver.valid(preVer) &&
+                semver.valid(stableVer) &&
+                semver.gt(preVer, stableVer);
             base = preGt ? latestPre : latestStable;
         } else {
             base = latestStable ?? latestPre ?? latest;
